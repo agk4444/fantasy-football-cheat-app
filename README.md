@@ -93,9 +93,13 @@ exactly like tharoor (tharoor.socialnews.xyz) and webcam-ask.
    ```bash
    cd /var/www/vhosts/socialnews.xyz/fantasy.socialnews.xyz
    git clone https://github.com/agk4444/fantasy-football-cheat-app.git tmp
-   mv tmp/.git . && mv tmp/* . && rmdir tmp
+   mv tmp/.git . && mv tmp/* . && mv tmp/.htaccess . && rmdir tmp
    git checkout fantasy-football-cheat-app-20261228
    ```
+   (`mv tmp/* .` skips dotfiles — without the explicit `mv tmp/.htaccess .`
+   the pagespeed-off rule never lands in the docroot and mod_pagespeed
+   serves the homepage as HTTP 200 with an empty body, exactly as it did
+   for tharoor-app before its fix.)
    Later updates: `git pull` in the same directory. Note: `data/`
    holds live state on the box and is gitignored, so `git pull` stays
    clean.
