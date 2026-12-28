@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fantasy Football Cheat App — Jev</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #0f172a; color: #e2e8f0; }
+  header { padding: 16px; background: #1e293b; position: sticky; top: 0; z-index: 10; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; font-size: 13px; color: #94a3b8; }
+  .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #334155; color: #cbd5e1; margin-left: 6px; vertical-align: middle; }
+  .badge.live { background: #14532d; color: #bbf7d0; }
+  .badge.stub { background: #713f12; color: #fde68a; }
+  nav.tabs { display: flex; gap: 4px; padding: 8px; background: #1e293b; position: sticky; top: 68px; z-index: 10; overflow-x: auto; }
+  nav.tabs button { flex: 1; min-width: 76px; padding: 10px 6px; border: 0; border-radius: 8px; background: #334155; color: #e2e8f0; font-size: 14px; cursor: pointer; }
+  nav.tabs button.active { background: #2563eb; color: #fff; }
+  main { padding: 12px; max-width: 860px; margin: 0 auto; }
+  section.tab { display: none; }
+  section.tab.active { display: block; }
+  .card { background: #1e293b; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+  .card h2 { margin: 0 0 8px; font-size: 16px; }
+  .card h3 { margin: 12px 0 6px; font-size: 14px; color: #93c5fd; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input[type=text], input[type=number], select { padding: 9px 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #e2e8f0; font-size: 14px; }
+  input[type=text] { flex: 1; min-width: 180px; }
+  button.action { padding: 10px 14px; border: 0; border-radius: 8px; background: #2563eb; color: #fff; font-size: 14px; cursor: pointer; }
+  button.action.secondary { background: #475569; }
+  button.action:disabled { opacity: .5; cursor: wait; }
+  button.mini { padding: 4px 9px; border: 0; border-radius: 6px; background: #475569; color: #e2e8f0; font-size: 12px; cursor: pointer; margin-left: 4px; }
+  button.mini.mine { background: #14532d; }
+  button.mini.gone { background: #7f1d1d; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 7px 6px; text-align: left; border-bottom: 1px solid #334155; }
+  th { color: #94a3b8; font-size: 12px; text-transform: uppercase; }
+  .stamp { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .stamp.must_start, .stamp.add_now, .stamp.accept, .stamp.great { background: #14532d; color: #bbf7d0; }
+  .stamp.flex_lean, .stamp.stash, .stamp.fair, .stamp.solid { background: #713f12; color: #fde68a; }
+  .stamp.must_sit, .stamp.skip, .stamp.decline, .stamp.weak { background: #7f1d1d; color: #fecaca; }
+  .tier { font-size: 11px; color: #94a3b8; }
+  .muted { color: #94a3b8; font-size: 13px; }
+  .meter { height: 12px; border-radius: 999px; background: #334155; overflow: hidden; margin: 8px 0; }
+  .meter > div { height: 100%; background: #2563eb; }
+  .err { background: #7f1d1d; color: #fecaca; padding: 10px; border-radius: 8px; margin-bottom: 12px; }
+  .ok { background: #14532d; color: #bbf7d0; padding: 10px; border-radius: 8px; margin-bottom: 12px; }
+  .suggest { background: #0f172a; border: 1px solid #334155; border-radius: 8px; max-height: 220px; overflow-y: auto; margin-top: 6px; }
+  .suggest div { padding: 9px 10px; cursor: pointer; border-bottom: 1px solid #1e293b; font-size: 14px; }
+  .suggest div:hover { background: #1e293b; }
+  .out-tag { color: #f87171; font-size: 12px; font-weight: 600; }
+  label { font-size: 13px; color: #94a3b8; display: block; margin: 10px 0 4px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Fantasy Football Cheat App <span id="jevBadge" class="badge">…</span></h1>
+  <p id="metaLine">Loading…</p>
+</header>
+<nav class="tabs" id="tabs">
+  <button data-tab="lineup" class="active">Lineup</button>
+  <button data-tab="draft">Draft</button>
+  <button data-tab="waiver">Waiver</button>
+  <button data-tab="trades">Trades</button>
+  <button data-tab="settings">Settings</button>
+</nav>
+<main>
+  <div id="msg"></div>
+
+  <section class="tab active" id="tab-lineup">
+    <div class="card">
+      <h2>Weekly lineup optimizer</h2>
+      <p class="muted">Add your roster, then get Jev start/sit calls for the current week. OUT/IR players are never started.</p>
+      <div class="row">
+        <input type="text" id="rosterSearch" placeholder="Search a player to add (e.g. Gibbs)…" autocomplete="off">
+      </div>
+      <div class="suggest" id="rosterSuggest" style="display:none"></div>
+      <div id="rosterList" style="margin-top:10px"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="action" id="runLineup">Get Jev lineup calls</button>
+        <button class="action secondary" id="refreshPlayers">Refresh player data</button>
+      </div>
+    </div>
+    <div class="card" id="lineupResult" style="display:none">
+      <h2>Starters <span id="projTotal" class="badge"></span></h2>
+      <table><thead><tr><th>Player</th><th>Pos</th><th>Proj</th><th>Jev call</th><th>Score</th></tr></thead><tbody id="startersBody"></tbody></table>
+      <h3>Bench</h3>
+      <table><thead><tr><th>Player</th><th>Pos</th><th>Proj</th><th>Jev call</th><th>Score</th></tr></thead><tbody id="benchBody"></tbody></table>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-draft">
+    <div class="card">
+      <h2>Draft cheat sheet</h2>
+      <p class="muted">Sleeper rank board (ADP proxy) with tiers. Mark players Mine / Gone as your draft runs.</p>
+      <div class="row">
+        <input type="text" id="draftFilter" placeholder="Filter board (name, team, pos)…">
+        <select id="draftPos"><option value="">All positions</option><option>QB</option><option>RB</option><option>WR</option><option>TE</option><option>K</option><option>DEF</option></select>
+      </div>
+      <div id="draftBoard" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <h2>Best draft to begin with</h2>
+      <p class="muted">Three Jev options for starting your draft. Runs three Jev calls (strategy, first pick, auto-draft grade).</p>
+      <div class="row">
+        <button class="action" id="runDraftOptions">Run all three draft options</button>
+      </div>
+      <div id="draftOptionsOut" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-waiver">
+    <div class="card">
+      <h2>Waiver wire</h2>
+      <p class="muted">Most-added players on Sleeper in the last 24 hours, with Jev pickup calls.</p>
+      <div class="row">
+        <button class="action" id="runWaiver">Check waivers (Jev calls)</button>
+      </div>
+      <div id="waiverList" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-trades">
+    <div class="card">
+      <h2>Trade analyzer</h2>
+      <p class="muted">Pick players on each side. Jev gives a verdict and a fairness meter from projections.</p>
+      <div class="grid2">
+        <div>
+          <label>You give</label>
+          <input type="text" id="tradeGiveSearch" placeholder="Search to add…" autocomplete="off">
+          <div class="suggest" id="tradeGiveSuggest" style="display:none"></div>
+          <div id="tradeGiveList" style="margin-top:8px"></div>
+        </div>
+        <div>
+          <label>You receive</label>
+          <input type="text" id="tradeRecvSearch" placeholder="Search to add…" autocomplete="off">
+          <div class="suggest" id="tradeRecvSuggest" style="display:none"></div>
+          <div id="tradeRecvList" style="margin-top:8px"></div>
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="action" id="runTrade">Analyze trade</button>
+      </div>
+      <div id="tradeOut" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-settings">
+    <div class="card">
+      <h2>Settings</h2>
+      <label>Scoring</label>
+      <select id="setScoring"><option value="ppr">PPR (1 pt/reception)</option><option value="half">Half PPR (0.5)</option><option value="std">Standard (0)</option></select>
+      <label>Lineup slots (counts)</label>
+      <div class="row" id="setSlots"></div>
+      <label>Week override (blank = follow Sleeper's current week)</label>
+      <input type="number" id="setWeek" min="1" max="18" placeholder="e.g. 16">
+      <label>Draft slot (1–12)</label>
+      <input type="number" id="setSlot" min="1" max="12">
+      <label>League size (teams)</label>
+      <input type="number" id="setTeams" min="4" max="16">
+      <div class="row" style="margin-top:14px"><button class="action" id="saveSettings">Save settings</button></div>
+      <p class="muted" style="margin-top:12px">Data refreshes automatically every Tuesday morning ahead of the game week. Player data: Sleeper. Decisions: Jev (TypeSafe System One).</p>
+    </div>
+  </section>
+</main>
+<script>
+const api = (action, opts) => fetch('fantasy.php?action=' + action, opts).then(r => r.json());
+let state = null, boardCache = [], playersById = {};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function showMsg(html, cls) { const m = $('msg'); m.innerHTML = html ? `<div class="${cls}">${html}</div>` : ''; }
+function stamp(call) { return `<span class="stamp ${esc(call)}">${esc(call.replace(/_/g, ' '))}</span>`; }
+function jevBadge() {
+  const b = $('jevBadge');
+  if (!state) return;
+  b.textContent = state.jev_live ? ('Jev live · ' + state.jev_model) : 'Jev stub (no key)';
+  b.className = 'badge ' + (state.jev_live ? 'live' : 'stub');
+}
+
+document.querySelectorAll('#tabs button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('section.tab').forEach(s => s.classList.remove('active'));
+    btn.classList.add('active');
+    $('tab-' + btn.dataset.tab).classList.add('active');
+    if (btn.dataset.tab === 'draft') loadBoard();
+    if (btn.dataset.tab === 'waiver') loadWaiver(false);
+  });
+});
+
+async function loadState() {
+  try {
+    state = await api('getState');
+    if (state.error) { showMsg(esc(state.error), 'err'); return; }
+    $('metaLine').textContent = `Week ${state.week} · ${state.season} season · ${state.players_count} players` +
+      (state.players_updated ? ` · data updated ${state.players_updated.slice(0, 10)}` : ' · no player data yet — hit Refresh player data');
+    jevBadge();
+    renderRoster();
+    renderSettings();
+  } catch (e) { showMsg('Could not reach fantasy.php — ' + esc(e.message), 'err'); }
+}
+
+function renderRoster() {
+  const el = $('rosterList');
+  if (!state.roster.length) { el.innerHTML = '<p class="muted">Roster is empty. Search above to add players.</p>'; return; }
+  el.innerHTML = state.roster.map(p =>
+    `<div>${esc(p.name)} <span class="muted">${esc(p.pos)} · ${esc(p.team)}</span>` +
+    `<button class="mini" onclick="removeRoster('${p.id}')">Remove</button></div>`).join('');
+}
+window.removeRoster = async id => {
+  const ids = state.roster.filter(p => p.id !== id).map(p => p.id);
+  const r = await api('saveRoster', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ players: ids }) });
+  if (r.error) return showMsg(esc(r.error), 'err');
+  state.roster = r.roster; renderRoster();
+};
+
+function wireSearch(inputId, suggestId, onPick) {
+  const input = $(inputId), sug = $(suggestId);
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    if (q.length < 2 || !boardCache.length) { sug.style.display = 'none'; return; }
+    const hits = boardCache.filter(p => p.name.toLowerCase().includes(q)).slice(0, 8);
+    if (!hits.length) { sug.style.display = 'none'; return; }
+    sug.innerHTML = hits.map(p => `<div data-id="${p.id}">${esc(p.name)} <span class="muted">${esc(p.pos)} · ${esc(p.team)} · rank ${p.rank}</span></div>`).join('');
+    sug.style.display = 'block';
+    sug.querySelectorAll('div').forEach(d => d.addEventListener('click', () => {
+      sug.style.display = 'none'; input.value = '';
+      onPick(d.dataset.id);
+    }));
+  });
+}
+
+async function ensureBoard() {
+  if (boardCache.length) return;
+  const r = await api('draftBoard');
+  if (r.error) { showMsg(esc(r.error), 'err'); return; }
+  boardCache = r.board;
+  boardCache.forEach(p => playersById[p.id] = p);
+}
+
+$('rosterSearch').addEventListener('focus', ensureBoard);
+$('tradeGiveSearch').addEventListener('focus', ensureBoard);
+$('tradeRecvSearch').addEventListener('focus', ensureBoard);
+wireSearch('rosterSearch', 'rosterSuggest', async id => {
+  if (state.roster.some(p => p.id === id)) return;
+  const ids = state.roster.map(p => p.id).concat([id]);
+  const r = await api('saveRoster', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ players: ids }) });
+  if (r.error) return showMsg(esc(r.error), 'err');
+  state.roster = r.roster; renderRoster();
+});
+
+$('refreshPlayers').addEventListener('click', async e => {
+  e.target.disabled = true;
+  const r = await api('refreshPlayers');
+  e.target.disabled = false;
+  if (r.error) return showMsg(esc(r.error), 'err');
+  boardCache = [];
+  showMsg(`Player data refreshed — Week ${r.week}, ${r.players} players.`, 'ok');
+  await loadState();
+});
+
+$('runLineup').addEventListener('click', async e => {
+  e.target.disabled = true;
+  const r = await api('getLineup');
+  e.target.disabled = false;
+  if (r.error) return showMsg(esc(r.error), 'err');
+  $('lineupResult').style.display = 'block';
+  $('projTotal').textContent = 'Projected ' + r.projected_total + ' pts';
+  const row = p => {
+    const v = r.verdicts[p.id] || {};
+    return `<tr><td>${esc(p.name)}${v.out ? ' <span class="out-tag">OUT</span>' : ''}</td><td>${esc(p.pos)}</td><td>${(v.projection ?? 0).toFixed(1)}</td><td>${v.call ? stamp(v.call) : '—'}</td><td>${v.score ?? '—'}</td></tr>`;
+  };
+  $('startersBody').innerHTML = r.starters.map(row).join('');
+  $('benchBody').innerHTML = r.bench.map(row).join('') || '<tr><td colspan="5" class="muted">Bench is empty.</td></tr>';
+  if (!r.jev_live) showMsg('Jev key is not set on the box — these are transparent stub calls (projection-based), not live Jev.', 'err');
+});
+
+async function loadBoard() {
+  await ensureBoard();
+  renderBoard();
+}
+function renderBoard() {
+  const q = $('draftFilter').value.trim().toLowerCase();
+  const pos = $('draftPos').value;
+  const marks = state.draft_marks || {};
+  const rows = boardCache.filter(p =>
+    (!q || p.name.toLowerCase().includes(q) || p.team.toLowerCase().includes(q) || p.pos.toLowerCase().includes(q)) &&
+    (!pos || p.pos === pos)
+  ).slice(0, 120);
+  $('draftBoard').innerHTML = '<table><thead><tr><th>#</th><th>Player</th><th>Pos</th><th>Proj</th><th>Tier</th><th></th></tr></thead><tbody>' +
+    rows.map(p => `<tr><td>${p.rank}</td><td>${esc(p.name)} <span class="muted">${esc(p.team)}</span>${p.injury_status ? ' <span class="out-tag">' + esc(p.injury_status) + '</span>' : ''}</td><td>${esc(p.pos)}</td><td>${p.projection.toFixed(1)}</td><td class="tier">Tier ${p.tier}</td><td>` +
+      `<button class="mini ${marks[p.id] === 'mine' ? 'mine' : ''}" onclick="markDraft('${p.id}','mine')">Mine</button>` +
+      `<button class="mini ${marks[p.id] === 'gone' ? 'gone' : ''}" onclick="markDraft('${p.id}','gone')">Gone</button>` +
+      (marks[p.id] ? `<button class="mini" onclick="markDraft('${p.id}','clear')">Clear</button>` : '') +
+      `</td></tr>`).join('') + '</tbody></table>';
+}
+window.markDraft = async (id, mark) => {
+  const r = await api('markDraft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, mark }) });
+  if (r.error) return showMsg(esc(r.error), 'err');
+  state.draft_marks = r.marks; renderBoard();
+};
+$('draftFilter').addEventListener('input', renderBoard);
+$('draftPos').addEventListener('change', renderBoard);
+
+$('runDraftOptions').addEventListener('click', async e => {
+  e.target.disabled = true;
+  const r = await api('draftOptions&run=1');
+  e.target.disabled = false;
+  if (r.error) return showMsg(esc(r.error), 'err');
+  const out = $('draftOptionsOut');
+  let html = '<h3>Auto-draft (best team, 15 rounds)</h3><table><thead><tr><th>Rd</th><th>Player</th><th>Pos</th><th>Proj</th></tr></thead><tbody>' +
+    r.auto_draft.map(a => `<tr><td>${a.round}</td><td>${esc(a.name)} <span class="muted">${esc(a.team)}</span></td><td>${esc(a.pos)}</td><td>${a.projection.toFixed(1)}</td></tr>`).join('') + '</tbody></table>';
+  if (r.auto_draft_grade) html += `<p>Auto-draft grade: ${stamp(r.auto_draft_grade.grade)} — score ${r.auto_draft_grade.score}/100 (model ${esc(r.auto_draft_grade.model)})</p>`;
+  if (r.best_strategy) html += `<h3>Best strategy for slot ${r.slot}</h3><p>${stamp(r.best_strategy.strategy)} — fit ${r.best_strategy.fit}/100, confidence ${Math.round(r.best_strategy.confidence * 100)}% (model ${esc(r.best_strategy.model)})</p>`;
+  if (r.best_first_pick) html += `<h3>Best first pick</h3><p>${esc(r.best_first_pick.pick)} — value ${r.best_first_pick.value}/100, confidence ${Math.round(r.best_first_pick.confidence * 100)}% (model ${esc(r.best_first_pick.model)})</p><p class="muted">Candidates: ${r.best_first_pick.candidates.map(esc).join('; ')}</p>`;
+  out.innerHTML = html;
+});
+
+async function loadWaiver(force) {
+  const r = await api('waiverList' + (force ? '&force=1' : ''));
+  if (r.error) { showMsg(esc(r.error), 'err'); return; }
+  $('waiverList').innerHTML = '<table><thead><tr><th>Player</th><th>Pos</th><th>Adds 24h</th><th>Proj</th><th>Jev call</th><th>Value</th></tr></thead><tbody>' +
+    r.items.map(p => `<tr><td>${esc(p.name)} <span class="muted">${esc(p.team)}</span>${p.injury_status ? ' <span class="out-tag">' + esc(p.injury_status) + '</span>' : ''}</td><td>${esc(p.pos)}</td><td>${p.adds}</td><td>${p.projection.toFixed(1)}</td><td>${p.jev ? stamp(p.jev.call) : '—'}</td><td>${p.jev ? p.jev.value : '—'}</td></tr>`).join('') + '</tbody></table>';
+}
+$('runWaiver').addEventListener('click', async e => { e.target.disabled = true; await loadWaiver(true); e.target.disabled = false; });
+
+let tradeGive = [], tradeRecv = [];
+function renderTradeLists() {
+  const render = (list, elId, arr) => {
+    $(elId).innerHTML = arr.map(p => `<div>${esc(p.name)} <span class="muted">${esc(p.pos)} · ${esc(p.team)}</span> <button class="mini" onclick="${list === 'give' ? 'dropTradeGive' : 'dropTradeRecv'}('${p.id}')">Remove</button></div>`).join('') || '<p class="muted">None picked.</p>';
+  };
+  render('give', 'tradeGiveList', tradeGive);
+  render('recv', 'tradeRecvList', tradeRecv);
+}
+window.dropTradeGive = id => { tradeGive = tradeGive.filter(p => p.id !== id); renderTradeLists(); };
+window.dropTradeRecv = id => { tradeRecv = tradeRecv.filter(p => p.id !== id); renderTradeLists(); };
+wireSearch('tradeGiveSearch', 'tradeGiveSuggest', async id => {
+  await ensureBoard();
+  const p = playersById[id];
+  if (p && !tradeGive.some(x => x.id === id)) tradeGive.push(p);
+  renderTradeLists();
+});
+wireSearch('tradeRecvSearch', 'tradeRecvSuggest', async id => {
+  await ensureBoard();
+  const p = playersById[id];
+  if (p && !tradeRecv.some(x => x.id === id)) tradeRecv.push(p);
+  renderTradeLists();
+});
+$('runTrade').addEventListener('click', async e => {
+  e.target.disabled = true;
+  const r = await api('analyzeTrade', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ give: tradeGive.map(p => p.id), receive: tradeRecv.map(p => p.id) }) });
+  e.target.disabled = false;
+  if (r.error) return showMsg(esc(r.error), 'err');
+  $('tradeOut').innerHTML = `<h3>Verdict: ${stamp(r.verdict)}</h3>
+    <p>Give ${r.give_pts.toFixed(1)} pts · Receive ${r.receive_pts.toFixed(1)} pts · Net edge ${r.edge_pts > 0 ? '+' : ''}${r.edge_pts.toFixed(1)} pts for you</p>
+    <div class="meter"><div style="width:${r.fairness}%"></div></div>
+    <p class="muted">Fairness ${r.fairness}/100 · Jev edge ${r.edge}/100 · confidence ${Math.round(r.confidence * 100)}% · model ${esc(r.model)}${r.stub ? ' (stub)' : ''}</p>`;
+});
+
+function renderSettings() {
+  $('setScoring').value = state.settings.scoring || 'ppr';
+  $('setWeek').value = state.settings.week || '';
+  $('setSlot').value = state.settings.draft_slot || 6;
+  $('setTeams').value = state.settings.teams || 12;
+  const slots = state.settings.slots || {};
+  $('setSlots').innerHTML = Object.keys(slots).map(pos =>
+    `<label style="display:inline-block;margin:0 10px 0 0">${pos} <input type="number" data-slot="${pos}" min="0" max="5" value="${slots[pos]}" style="width:56px"></label>`).join('');
+}
+$('saveSettings').addEventListener('click', async e => {
+  e.target.disabled = true;
+  const slots = {};
+  document.querySelectorAll('[data-slot]').forEach(inp => slots[inp.dataset.slot] = parseInt(inp.value || '0', 10));
+  const r = await api('saveSettings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+    scoring: $('setScoring').value,
+    slots,
+    week: $('setWeek').value === '' ? null : parseInt($('setWeek').value, 10),
+    draft_slot: parseInt($('setSlot').value, 10),
+    teams: parseInt($('setTeams').value, 10),
+  }) });
+  e.target.disabled = false;
+  if (r.error) return showMsg(esc(r.error), 'err');
+  state.settings = r.settings;
+  showMsg('Settings saved.', 'ok');
+  await loadState();
+});
+
+loadState();
+</script>
+</body>
+</html>

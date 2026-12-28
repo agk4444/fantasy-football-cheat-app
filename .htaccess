@@ -1,0 +1,8 @@
+# Fantasy Football Cheat App — box version
+ModPagespeed off
+# Never serve the live state or the key file directly.
+<FilesMatch "^(config\.php)$">
+  Require all denied
+</FilesMatch>
+RewriteEngine On
+RewriteRule ^data/ - [F,L]

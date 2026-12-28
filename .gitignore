@@ -1,0 +1,4 @@
+# Secrets + live state — never commit.
+config.php
+data/*.json
+data/ratelimit/
