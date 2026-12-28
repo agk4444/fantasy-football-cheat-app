@@ -17,6 +17,9 @@
  *   getLineup       (GET)  Jev start/sit verdicts for the roster (?force=1 re-runs)
  *   draftBoard      (GET)  ADP board with tiers + mine/gone marks
  *   markDraft       (POST) {id, mark:"mine"|"gone"|"clear"}
+ *   resetDraft      (POST) — clear all mine/gone marks
+ *   draftValue      (POST) {id} — Jev value check for one board player
+ *   applyAutoDraft  (POST) {players:[ids]} — apply the auto-drafted team (roster + mine marks)
  *   draftOptions    (GET)  auto-draft team + best strategy + best first pick (?run=1 for Jev)
  *   waiverList      (GET)  trending adds + Jev pickup calls (?force=1 re-runs)
  *   analyzeTrade    (POST) {give:[ids], receive:[ids]} — Jev verdict + fairness
@@ -234,6 +237,7 @@ case 'getState': {
         'roster' => $roster,
         'verdicts_week' => isset($verdicts['_week']) ? $verdicts['_week'] : null,
         'draft_marks' => store_read('draft', array()),
+        'trades' => array_slice(store_read('trades', array()), 0, 10),
     ));
     break;
 }
@@ -285,8 +289,8 @@ case 'saveSettings': {
         }
     }
     if (array_key_exists('week', $in)) $settings['week'] = ($in['week'] === null || $in['week'] === '') ? null : max(1, min(18, (int) $in['week']));
-    if (isset($in['draft_slot'])) $settings['draft_slot'] = max(1, min(12, (int) $in['draft_slot']));
-    if (isset($in['teams'])) $settings['teams'] = max(4, min(16, (int) $in['teams']));
+    if (isset($in['draft_slot'])) $settings['draft_slot'] = max(1, min(16, (int) $in['draft_slot']));
+    if (isset($in['teams'])) $settings['teams'] = max(6, min(16, (int) $in['teams']));
     store_write('settings', $settings);
     echo json_encode(array('ok' => true, 'settings' => $settings));
     break;
@@ -560,7 +564,7 @@ case 'analyzeTrade': {
     ));
     if (isset($res['error'])) fail(502, $res['error']);
     $fairness = max(0, min(100, (int) round(50 + $edge_pts * 5)));
-    echo json_encode(array(
+    $result = array(
         'ok' => true, 'week' => $week, 'season' => $season,
         'give_pts' => $give_pts, 'receive_pts' => $recv_pts, 'edge_pts' => $edge_pts,
         'fairness' => $fairness,
@@ -568,7 +572,70 @@ case 'analyzeTrade': {
         'edge' => (int) ($res['answers']['edge']['score'] ?? 50),
         'confidence' => (float) ($res['answers']['confidence']['noul'] ?? 0.5),
         'model' => $res['model'], 'stub' => !empty($res['stub']),
+        'give_names' => $give_names, 'receive_names' => $recv_names,
+        'at' => gmdate('c'),
+    );
+    $history = store_read('trades', array());
+    array_unshift($history, $result);
+    store_write('trades', array_slice($history, 0, 20));
+    echo json_encode($result);
+    break;
+}
+
+case 'draftValue': {
+    if ($method !== 'POST') fail(405, 'POST only.');
+    if (!rate_ok()) fail(429, 'Rate limit: 20 Jev calls per hour per IP. Try again later.');
+    $in = input_json();
+    $id = isset($in['id']) ? (string) $in['id'] : '';
+    if ($id === '') fail(400, 'Missing player id.');
+    list($by_id, $err) = players_index();
+    if ($err) fail(400, $err);
+    if (!isset($by_id[$id])) fail(400, 'Unknown player id.');
+    $p = $by_id[$id];
+    list($pts, $week, $season) = projections_for($settings);
+    $players_list = array_values($by_id);
+    $state = "2027 fantasy football draft. {$p['name']} ({$p['pos']}, {$p['team']}), Sleeper rank #{$p['search_rank']} (ADP proxy), projected " . round((float) ($pts[$id] ?? 0), 1) . " fantasy points per week." . (!empty($p['injury_status']) ? " Injury: {$p['injury_status']}." : ' No injury listed.');
+    $res = jev_system_one($state, jev_draft_value_questions(), array(
+        'projection' => (float) ($pts[$id] ?? 0),
+        'pos_avg' => pos_avg($players_list, $pts, $p['pos']),
+        'pos_rank' => pos_rank($players_list, $pts, $p),
+        'pos_count' => pos_count($players_list, $p['pos']),
     ));
+    if (isset($res['error'])) fail(502, $res['error']);
+    echo json_encode(array(
+        'ok' => true, 'id' => $id, 'name' => $p['name'],
+        'value' => $res['answers']['value']['choice'] ?? 'fair_value',
+        'score' => (int) ($res['answers']['value_score']['score'] ?? 50),
+        'confidence' => (float) ($res['answers']['confidence']['noul'] ?? 0.5),
+        'model' => $res['model'], 'stub' => !empty($res['stub']),
+    ));
+    break;
+}
+
+case 'resetDraft': {
+    if ($method !== 'POST') fail(405, 'POST only.');
+    store_write('draft', array());
+    echo json_encode(array('ok' => true, 'marks' => array()));
+    break;
+}
+
+case 'applyAutoDraft': {
+    if ($method !== 'POST') fail(405, 'POST only.');
+    $in = input_json();
+    $ids = isset($in['players']) && is_array($in['players']) ? array_values(array_unique(array_map('strval', $in['players']))) : array();
+    if (!$ids) fail(400, 'No players to apply.');
+    list($by_id, $err) = players_index();
+    if ($err) fail(400, $err);
+    $roster = array();
+    $marks = store_read('draft', array());
+    foreach ($ids as $id) {
+        if (!isset($by_id[$id])) continue;
+        $roster[] = $by_id[$id];
+        $marks[$id] = 'mine';
+    }
+    store_write('roster', $roster);
+    store_write('draft', $marks);
+    echo json_encode(array('ok' => true, 'roster' => $roster, 'marks' => $marks));
     break;
 }
 

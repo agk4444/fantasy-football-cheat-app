@@ -33,6 +33,9 @@ decisions, Tuesday-morning refresh.
 | `getLineup` | GET | `?force=1` re-runs Jev | Jev start/sit verdicts, cached per week |
 | `draftBoard` | GET | — | ADP board (top 300) with tiers + mine/gone marks |
 | `markDraft` | POST | `{"id","mark":"mine"\|"gone"\|"clear"}` | |
+| `resetDraft` | POST | — | clear all mine/gone marks |
+| `draftValue` | POST | `{"id"}` | Jev value check for one board player |
+| `applyAutoDraft` | POST | `{"players":[ids]}` | apply the auto-drafted team (roster + mine marks) |
 | `draftOptions` | GET | `?run=1` for Jev | auto-draft team + best strategy + best first pick |
 | `waiverList` | GET | `?force=1` re-runs Jev | trending adds + Jev pickup calls (top 10) |
 | `analyzeTrade` | POST | `{"give":[ids],"receive":[ids]}` | Jev verdict + fairness meter |
@@ -137,6 +140,15 @@ exactly like tharoor (tharoor.socialnews.xyz) and webcam-ask.
 ## Notes
 
 - No database, no login. Roster and settings are single-user on purpose.
+- Defaults match the artifact's stored state: Standard scoring, draft
+  slot 1, 12 teams, slots QB 1 / RB 2 / WR 2 / TE 1 / FLEX 1 / K 1 /
+  DEF 1. Draft slot range is 1–16, league size 6–16, slots 0–4 each.
+- Draft tab parity with the artifact (verified by inspection Dec 28):
+  all three best-draft options (Rank picks, Get strategy, Auto-draft),
+  per-player Jev value check (Steal / Fair value / Reach), Mine/Gone
+  marks with Reset board, and "Use this team" — applying the
+  auto-drafted team puts its players on the roster and marks them Mine.
+  Trades keep a past-trades history (newest 20).
 - The week follows Sleeper's state endpoint. The artifact's build
   labelled Dec 28 as "Week 17 (championship week)"; Sleeper says Week
   16 — the box app follows Sleeper, and the week is overridable in

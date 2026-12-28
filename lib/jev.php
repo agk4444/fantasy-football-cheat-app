@@ -227,6 +227,21 @@ function jev_trade_questions() {
     );
 }
 
+/** Draft value check for one player on the board. */
+function jev_draft_value_questions() {
+    return array(
+        'value' => jev_choice('Is this player good value at their ADP?', array(
+            'steal' => 'Steal — great value at this ADP',
+            'fair_value' => 'Fair value — priced about right',
+            'reach' => 'Reach — poor value at this ADP',
+        )),
+        'value_score' => jev_score('Draft value, 0 to 100', array(
+            '0: terrible value', '50: fair value', '100: huge steal',
+        )),
+        'confidence' => jev_noul('How confident is this value call, given ADP and projections'),
+    );
+}
+
 /** Best draft strategy for a given draft slot. */
 function jev_strategy_questions() {
     return array(

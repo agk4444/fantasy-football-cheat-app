@@ -50,13 +50,13 @@ function store_write($name, $data) {
     return rename($tmp, $path);
 }
 
-/** Default settings (PPR, standard 1-QB lineup). */
+/** Default settings (match the artifact's stored state: Standard, slot 1, 12 teams). */
 function default_settings() {
     return array(
-        'scoring' => 'ppr',          // ppr | half | std
+        'scoring' => 'std',          // ppr | half | std
         'slots' => array('QB' => 1, 'RB' => 2, 'WR' => 2, 'TE' => 1, 'FLEX' => 1, 'K' => 1, 'DEF' => 1),
         'week' => null,              // null = follow Sleeper's current week
-        'draft_slot' => 6,           // 1-12, for the best-strategy / first-pick options
+        'draft_slot' => 1,           // 1-16, for the best-strategy / first-pick options
         'teams' => 12,
     );
 }

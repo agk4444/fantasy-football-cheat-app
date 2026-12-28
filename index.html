@@ -97,6 +97,7 @@
       <div class="row">
         <input type="text" id="draftFilter" placeholder="Filter board (name, team, pos)…">
         <select id="draftPos"><option value="">All positions</option><option>QB</option><option>RB</option><option>WR</option><option>TE</option><option>K</option><option>DEF</option></select>
+        <button class="action secondary" id="resetDraft">Reset board</button>
       </div>
       <div id="draftBoard" style="margin-top:10px"></div>
     </div>
@@ -143,6 +144,7 @@
         <button class="action" id="runTrade">Analyze trade</button>
       </div>
       <div id="tradeOut" style="margin-top:10px"></div>
+      <div id="tradeHistory" style="margin-top:10px"></div>
     </div>
   </section>
 
@@ -155,10 +157,10 @@
       <div class="row" id="setSlots"></div>
       <label>Week override (blank = follow Sleeper's current week)</label>
       <input type="number" id="setWeek" min="1" max="18" placeholder="e.g. 16">
-      <label>Draft slot (1–12)</label>
-      <input type="number" id="setSlot" min="1" max="12">
-      <label>League size (teams)</label>
-      <input type="number" id="setTeams" min="4" max="16">
+      <label>Draft slot (1–16)</label>
+      <input type="number" id="setSlot" min="1" max="16">
+      <label>League size (teams, 6–16)</label>
+      <input type="number" id="setTeams" min="6" max="16">
       <div class="row" style="margin-top:14px"><button class="action" id="saveSettings">Save settings</button></div>
       <p class="muted" style="margin-top:12px">Data refreshes automatically every Tuesday morning ahead of the game week. Player data: Sleeper. Decisions: Jev (TypeSafe System One).</p>
     </div>
@@ -198,6 +200,7 @@ async function loadState() {
     jevBadge();
     renderRoster();
     renderSettings();
+    renderTradeHistory();
   } catch (e) { showMsg('Could not reach fantasy.php — ' + esc(e.message), 'err'); }
 }
 
@@ -289,12 +292,25 @@ function renderBoard() {
     (!pos || p.pos === pos)
   ).slice(0, 120);
   $('draftBoard').innerHTML = '<table><thead><tr><th>#</th><th>Player</th><th>Pos</th><th>Proj</th><th>Tier</th><th></th></tr></thead><tbody>' +
-    rows.map(p => `<tr><td>${p.rank}</td><td>${esc(p.name)} <span class="muted">${esc(p.team)}</span>${p.injury_status ? ' <span class="out-tag">' + esc(p.injury_status) + '</span>' : ''}</td><td>${esc(p.pos)}</td><td>${p.projection.toFixed(1)}</td><td class="tier">Tier ${p.tier}</td><td>` +
+    rows.map(p => `<tr><td>${p.rank}</td><td>${esc(p.name)} <span class="muted">${esc(p.team)}</span>${p.injury_status ? ' <span class="out-tag">' + esc(p.injury_status) + '</span>' : ''}<span id="dv-${p.id}"></span></td><td>${esc(p.pos)}</td><td>${p.projection.toFixed(1)}</td><td class="tier">Tier ${p.tier}</td><td>` +
+      `<button class="mini" onclick="draftValue('${p.id}')">Value</button>` +
       `<button class="mini ${marks[p.id] === 'mine' ? 'mine' : ''}" onclick="markDraft('${p.id}','mine')">Mine</button>` +
       `<button class="mini ${marks[p.id] === 'gone' ? 'gone' : ''}" onclick="markDraft('${p.id}','gone')">Gone</button>` +
       (marks[p.id] ? `<button class="mini" onclick="markDraft('${p.id}','clear')">Clear</button>` : '') +
       `</td></tr>`).join('') + '</tbody></table>';
 }
+window.draftValue = async id => {
+  const el = $('dv-' + id);
+  if (el) el.textContent = ' …';
+  const r = await api('draftValue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+  if (r.error) { showMsg(esc(r.error), 'err'); if (el) el.textContent = ''; return; }
+  if (el) el.innerHTML = ' ' + stamp(r.value) + ` ${r.score}`;
+};
+$('resetDraft').addEventListener('click', async e => {
+  const r = await api('resetDraft', { method: 'POST' });
+  if (r.error) return showMsg(esc(r.error), 'err');
+  state.draft_marks = r.marks; renderBoard();
+});
 window.markDraft = async (id, mark) => {
   const r = await api('markDraft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, mark }) });
   if (r.error) return showMsg(esc(r.error), 'err');
@@ -310,11 +326,21 @@ $('runDraftOptions').addEventListener('click', async e => {
   if (r.error) return showMsg(esc(r.error), 'err');
   const out = $('draftOptionsOut');
   let html = '<h3>Auto-draft (best team, 15 rounds)</h3><table><thead><tr><th>Rd</th><th>Player</th><th>Pos</th><th>Proj</th></tr></thead><tbody>' +
-    r.auto_draft.map(a => `<tr><td>${a.round}</td><td>${esc(a.name)} <span class="muted">${esc(a.team)}</span></td><td>${esc(a.pos)}</td><td>${a.projection.toFixed(1)}</td></tr>`).join('') + '</tbody></table>';
+    r.auto_draft.map(a => `<tr><td>${a.round}</td><td>${esc(a.name)} <span class="muted">${esc(a.team)}</span></td><td>${esc(a.pos)}</td><td>${a.projection.toFixed(1)}</td></tr>`).join('') + '</tbody></table>' +
+    `<div class="row" style="margin-top:8px"><button class="action" id="useTeam">Use this team</button></div>`;
   if (r.auto_draft_grade) html += `<p>Auto-draft grade: ${stamp(r.auto_draft_grade.grade)} — score ${r.auto_draft_grade.score}/100 (model ${esc(r.auto_draft_grade.model)})</p>`;
   if (r.best_strategy) html += `<h3>Best strategy for slot ${r.slot}</h3><p>${stamp(r.best_strategy.strategy)} — fit ${r.best_strategy.fit}/100, confidence ${Math.round(r.best_strategy.confidence * 100)}% (model ${esc(r.best_strategy.model)})</p>`;
   if (r.best_first_pick) html += `<h3>Best first pick</h3><p>${esc(r.best_first_pick.pick)} — value ${r.best_first_pick.value}/100, confidence ${Math.round(r.best_first_pick.confidence * 100)}% (model ${esc(r.best_first_pick.model)})</p><p class="muted">Candidates: ${r.best_first_pick.candidates.map(esc).join('; ')}</p>`;
   out.innerHTML = html;
+  $('useTeam').addEventListener('click', async ev => {
+    ev.target.disabled = true;
+    const rr = await api('applyAutoDraft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ players: r.auto_draft.map(a => a.id) }) });
+    ev.target.disabled = false;
+    if (rr.error) return showMsg(esc(rr.error), 'err');
+    state.roster = rr.roster; state.draft_marks = rr.marks;
+    showMsg('Auto-drafted team applied — players are on your roster and marked Mine.', 'ok');
+    renderRoster();
+  });
 });
 
 async function loadWaiver(force) {
@@ -356,16 +382,26 @@ $('runTrade').addEventListener('click', async e => {
     <p>Give ${r.give_pts.toFixed(1)} pts · Receive ${r.receive_pts.toFixed(1)} pts · Net edge ${r.edge_pts > 0 ? '+' : ''}${r.edge_pts.toFixed(1)} pts for you</p>
     <div class="meter"><div style="width:${r.fairness}%"></div></div>
     <p class="muted">Fairness ${r.fairness}/100 · Jev edge ${r.edge}/100 · confidence ${Math.round(r.confidence * 100)}% · model ${esc(r.model)}${r.stub ? ' (stub)' : ''}</p>`;
+  loadState(); // refreshes the past-trades history
 });
 
+function renderTradeHistory() {
+  const el = $('tradeHistory');
+  const trades = (state && state.trades) || [];
+  if (!trades.length) { el.innerHTML = ''; return; }
+  el.innerHTML = '<h3>Past trades</h3>' + trades.map(t =>
+    `<div style="margin-bottom:8px">${stamp(t.verdict)} <span class="muted">${esc((t.at || '').slice(0, 10))} · edge ${t.edge_pts > 0 ? '+' : ''}${t.edge_pts} pts · fairness ${t.fairness}/100</span><br>` +
+    `<span class="muted">Give: ${t.give_names.map(esc).join('; ')}</span><br><span class="muted">Get: ${t.receive_names.map(esc).join('; ')}</span></div>`).join('');
+}
+
 function renderSettings() {
-  $('setScoring').value = state.settings.scoring || 'ppr';
+  $('setScoring').value = state.settings.scoring || 'std';
   $('setWeek').value = state.settings.week || '';
-  $('setSlot').value = state.settings.draft_slot || 6;
+  $('setSlot').value = state.settings.draft_slot || 1;
   $('setTeams').value = state.settings.teams || 12;
   const slots = state.settings.slots || {};
   $('setSlots').innerHTML = Object.keys(slots).map(pos =>
-    `<label style="display:inline-block;margin:0 10px 0 0">${pos} <input type="number" data-slot="${pos}" min="0" max="5" value="${slots[pos]}" style="width:56px"></label>`).join('');
+    `<label style="display:inline-block;margin:0 10px 0 0">${pos} <input type="number" data-slot="${pos}" min="0" max="4" value="${slots[pos]}" style="width:56px"></label>`).join('');
 }
 $('saveSettings').addEventListener('click', async e => {
   e.target.disabled = true;
