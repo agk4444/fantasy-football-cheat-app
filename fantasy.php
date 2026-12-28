@@ -251,15 +251,15 @@ case 'refreshPlayers': {
     if ($err) fail(502, $err);
     list($proj, $err) = sleeper_projections($season, $week);
     if ($err) fail(502, $err);
-    store_write('players', $players);
-    store_write('projections', array('_week' => $week, '_season' => $season, 'data' => $proj));
+    if (!store_write('players', $players)) fail(500, 'Could not save players.json — check that data/ is writable by PHP.');
+    if (!store_write('projections', array('_week' => $week, '_season' => $season, 'data' => $proj))) fail(500, 'Could not save projections.json — check that data/ is writable by PHP.');
     $meta = store_read('meta', array());
     $meta['week'] = $week;
     $meta['season'] = $season;
     $meta['season_type'] = $st['season_type'];
     $meta['players_updated'] = gmdate('c');
     $meta['players_count'] = count($players);
-    store_write('meta', $meta);
+    if (!store_write('meta', $meta)) fail(500, 'Could not save meta.json — check that data/ is writable by PHP.');
     echo json_encode(array('ok' => true, 'week' => $week, 'season' => $season, 'players' => count($players)));
     break;
 }
