@@ -86,9 +86,12 @@ exactly like tharoor (tharoor.socialnews.xyz) and webcam-ask.
    its docroot still need to exist in Plesk.)
 2. Clone this repo into its docroot. A fresh Plesk docroot is never
    empty (it holds Plesk's default `index.html`), so clone to a temp
-   dir and move it in — never `git clone <url> .`:
+   dir and move it in — never `git clone <url> .`. The docroot path
+   below is Plesk's default for subdomains — confirm it in Plesk
+   (Subdomains > fantasy.socialnews.xyz > Document root) and use the
+   path Plesk shows if it differs:
    ```bash
-   cd /var/www/vhosts/socialnews.xyz/httpdocs/fantasy.socialnews.xyz
+   cd /var/www/vhosts/socialnews.xyz/subdomains/fantasy/httpdocs
    git clone https://github.com/agk4444/fantasy-football-cheat-app.git tmp
    mv tmp/.git . && mv tmp/* . && rmdir tmp
    git checkout fantasy-football-cheat-app-20261228
@@ -117,6 +120,15 @@ exactly like tharoor (tharoor.socialnews.xyz) and webcam-ask.
    the rest of the box, same as the main site — expected, not an alert.
 
 ## First live test (on the box — the key lives there)
+
+0. Lint the PHP first (no PHP on the build machine, so this is the
+   first syntax check — do it before opening the page):
+   ```bash
+   cd /var/www/vhosts/socialnews.xyz/subdomains/fantasy/httpdocs
+   php -l fantasy.php && php -l lib/jev.php && php -l lib/sleeper.php && php -l lib/store.php
+   ```
+   All four must print "No syntax errors detected". If one fails,
+   stop and fix it before going further — do not guess at the fix.
 
 1. Open `https://fantasy.socialnews.xyz/` — the header should show
    "Jev live · jev-latest" (or "Jev stub" if the key is missing) and
@@ -168,7 +180,7 @@ exactly like tharoor (tharoor.socialnews.xyz) and webcam-ask.
 While this work is on the branch, pull the branch:
 
 ```bash
-cd /var/www/vhosts/socialnews.xyz/httpdocs/fantasy.socialnews.xyz
+cd /var/www/vhosts/socialnews.xyz/subdomains/fantasy/httpdocs
 git pull origin fantasy-football-cheat-app-20261228
 ```
 
