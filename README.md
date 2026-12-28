@@ -91,7 +91,7 @@ exactly like tharoor (tharoor.socialnews.xyz) and webcam-ask.
    (Subdomains > fantasy.socialnews.xyz > Document root) and use the
    path Plesk shows if it differs:
    ```bash
-   cd /var/www/vhosts/socialnews.xyz/subdomains/fantasy/httpdocs
+   cd /var/www/vhosts/socialnews.xyz/fantasy.socialnews.xyz
    git clone https://github.com/agk4444/fantasy-football-cheat-app.git tmp
    mv tmp/.git . && mv tmp/* . && rmdir tmp
    git checkout fantasy-football-cheat-app-20261228
@@ -124,7 +124,7 @@ exactly like tharoor (tharoor.socialnews.xyz) and webcam-ask.
 0. Lint the PHP first (no PHP on the build machine, so this is the
    first syntax check — do it before opening the page):
    ```bash
-   cd /var/www/vhosts/socialnews.xyz/subdomains/fantasy/httpdocs
+   cd /var/www/vhosts/socialnews.xyz/fantasy.socialnews.xyz
    php -l fantasy.php && php -l lib/jev.php && php -l lib/sleeper.php && php -l lib/store.php
    ```
    All four must print "No syntax errors detected". If one fails,
@@ -180,7 +180,7 @@ exactly like tharoor (tharoor.socialnews.xyz) and webcam-ask.
 While this work is on the branch, pull the branch:
 
 ```bash
-cd /var/www/vhosts/socialnews.xyz/subdomains/fantasy/httpdocs
+cd /var/www/vhosts/socialnews.xyz/fantasy.socialnews.xyz
 git pull origin fantasy-football-cheat-app-20261228
 ```
 
