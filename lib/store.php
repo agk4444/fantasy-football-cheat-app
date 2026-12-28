@@ -93,17 +93,24 @@ function profiles_list() {
 }
 
 /**
- * Create the profile dir on first use; copy legacy single-user files in.
+ * Create the profile dir on first use; one-time legacy migration.
  * Only runs when the dir is brand new — an existing profile is untouched.
+ * Only the FIRST profile ever created inherits the old single-user files
+ * (Gopi's roster and draft marks). Later profiles start empty — otherwise
+ * every friend would start as a copy of Gopi's team.
  */
 function ensure_profile($slug, $display_name = null) {
     $dir = profile_dir($slug);
     if (is_dir($dir)) return true;
     if (!mkdir($dir, 0775, true)) return false;
-    foreach (PROFILE_NAMES as $name) {
-        $legacy = DATA_DIR . '/' . $name . '.json';
-        $target = $dir . '/' . $name . '.json';
-        if (file_exists($legacy) && !file_exists($target)) @copy($legacy, $target);
+    $marker = DATA_DIR . '/.legacy-migrated';
+    if (!file_exists($marker)) {
+        foreach (PROFILE_NAMES as $name) {
+            $legacy = DATA_DIR . '/' . $name . '.json';
+            $target = $dir . '/' . $name . '.json';
+            if (file_exists($legacy) && !file_exists($target)) @copy($legacy, $target);
+        }
+        @file_put_contents($marker, gmdate('c') . ' migrated into ' . $slug . "\n");
     }
     profiles_register($slug, $display_name !== null ? $display_name : $slug);
     return true;
@@ -118,17 +125,7 @@ function store_path($name, $profile = null) {
 
 function store_read($name, $default = null, $profile = null) {
     $path = store_path($name, $profile);
-    if (!file_exists($path)) {
-        // Legacy fallback: a profile with no file of its own reads the old
-        // single-user file (covers profiles created before migration ran).
-        if ($profile !== null && in_array($name, PROFILE_NAMES, true)) {
-            $legacy = DATA_DIR . '/' . $name . '.json';
-            if (file_exists($legacy)) $path = $legacy;
-            else return $default;
-        } else {
-            return $default;
-        }
-    }
+    if (!file_exists($path)) return $default;
     $raw = @file_get_contents($path);
     if ($raw === false || $raw === '') return $default;
     $data = json_decode($raw, true);

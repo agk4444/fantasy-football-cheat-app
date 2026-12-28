@@ -66,14 +66,10 @@ by everyone.
 **Legacy migration:** the app started single-user, with
 `data/roster.json`, `data/settings.json`, `data/verdicts.json`,
 `data/draft.json` and `data/trades.json` at the top level. Those
-files are never deleted. The first time a profile is created, any
-legacy files that exist are copied into the new profile — so the
-original single-user roster and draft marks move with the first name
-entered. A profile with no file of its own also falls back to
-reading the legacy file. (Note: while the legacy files still exist,
-every new profile starts as a copy of that old data. To stop that,
-delete the legacy `data/*.json` files on the box once everyone has
-a profile — per-profile files under `data/profiles/` are untouched.)
+files are never deleted. Only the FIRST profile ever created copies
+them in (marked by `data/.legacy-migrated`) — so the original
+single-user roster and draft marks move with the first name entered,
+and every profile created after that starts empty.
 
 **This is not authentication.** Anyone who picks a name sees that
 profile's data, and there is no password. It is a friends-and-family
