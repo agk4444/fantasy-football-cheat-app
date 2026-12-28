@@ -51,12 +51,16 @@
   label { font-size: 13px; color: #94a3b8; display: block; margin: 10px 0 4px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+  .overlay { position: fixed; inset: 0; background: rgba(2,6,23,.94); z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding: 40px 12px; }
+  .overlay .card { width: 100%; max-width: 520px; }
+  .profile-btn { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
 </style>
 </head>
 <body>
 <header>
   <h1>Fantasy Football Cheat App <span id="jevBadge" class="badge">…</span></h1>
   <p id="metaLine">Loading…</p>
+  <p id="profileLine" style="display:none"></p>
 </header>
 <nav class="tabs" id="tabs">
   <button data-tab="lineup" class="active">Lineup</button>
@@ -92,6 +96,14 @@
 
   <section class="tab" id="tab-draft">
     <div class="card">
+      <h2>Best draft to begin with</h2>
+      <p class="muted">Three Jev options for starting your draft. Runs three Jev calls (strategy, first pick, auto-draft grade).</p>
+      <div class="row">
+        <button class="action" id="runDraftOptions">Run all three draft options</button>
+      </div>
+      <div id="draftOptionsOut" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
       <h2>Draft cheat sheet</h2>
       <p class="muted">Sleeper rank board (ADP proxy) with tiers. Mark players Mine / Gone as your draft runs.</p>
       <div class="row">
@@ -100,14 +112,6 @@
         <button class="action secondary" id="resetDraft">Reset board</button>
       </div>
       <div id="draftBoard" style="margin-top:10px"></div>
-    </div>
-    <div class="card">
-      <h2>Best draft to begin with</h2>
-      <p class="muted">Three Jev options for starting your draft. Runs three Jev calls (strategy, first pick, auto-draft grade).</p>
-      <div class="row">
-        <button class="action" id="runDraftOptions">Run all three draft options</button>
-      </div>
-      <div id="draftOptionsOut" style="margin-top:10px"></div>
     </div>
   </section>
 
@@ -166,8 +170,32 @@
     </div>
   </section>
 </main>
+<div id="profilePicker" class="overlay" style="display:none">
+  <div class="card">
+    <h2>Who's playing?</h2>
+    <p class="muted">Pick your name — each person gets their own roster, draft board, settings and trade history. This is just a name picker, not a login: anyone who picks a name sees that profile.</p>
+    <div id="profileList" style="margin:10px 0"></div>
+    <div class="row">
+      <input type="text" id="profileName" placeholder="Your name (e.g. Gopi)…" autocomplete="off">
+      <button class="action" id="createProfileBtn">Continue</button>
+    </div>
+    <p class="muted" id="profilePickerMsg"></p>
+  </div>
+</div>
 <script>
-const api = (action, opts) => fetch('fantasy.php?action=' + action, opts).then(r => r.json());
+let profile = null; // {slug, name} — remembered in localStorage
+function apiUrl(action) {
+  let url = 'fantasy.php?action=' + action;
+  if (profile) url += '&profile=' + encodeURIComponent(profile.slug);
+  return url;
+}
+const api = (action, opts) => {
+  opts = opts || {};
+  if (profile && opts.body) {
+    try { const b = JSON.parse(opts.body); b.profile = profile.slug; opts.body = JSON.stringify(b); } catch (e) {}
+  }
+  return fetch(apiUrl(action), opts).then(r => r.json());
+};
 let state = null, boardCache = [], playersById = {};
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -421,7 +449,78 @@ $('saveSettings').addEventListener('click', async e => {
   await loadState();
 });
 
-loadState();
+/* --- profiles: name picker, remembered in localStorage --- */
+
+function renderProfileLine() {
+  const el = $('profileLine');
+  if (!profile) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.style.display = 'block';
+  el.innerHTML = `Playing as <b>${esc(profile.name)}</b> <button class="mini" id="switchProfileBtn">Switch</button>`;
+  $('switchProfileBtn').addEventListener('click', () => showPicker());
+}
+
+function resetProfileCaches() {
+  boardCache = []; playersById = {};
+  tradeGive = []; tradeRecv = [];
+  renderTradeLists();
+  $('lineupResult').style.display = 'none';
+  $('tradeOut').innerHTML = '';
+  $('draftOptionsOut').innerHTML = '';
+  $('waiverList').innerHTML = '';
+}
+
+function showPicker(list) {
+  const renderList = profiles => {
+    $('profileList').innerHTML = profiles.length
+      ? profiles.map(p => `<button class="action secondary profile-btn" data-slug="${esc(p.slug)}" data-name="${esc(p.name)}">${esc(p.name)}</button>`).join('')
+      : '<p class="muted">No profiles yet — be the first.</p>';
+    $('profileList').querySelectorAll('button').forEach(b => b.addEventListener('click', () => selectProfile(b.dataset.slug, b.dataset.name)));
+  };
+  $('profilePicker').style.display = 'flex';
+  $('profilePickerMsg').textContent = '';
+  if (list) renderList(list);
+  else api('listProfiles').then(r => { if (!r.error) renderList(r.profiles || []); });
+}
+
+function hidePicker() { $('profilePicker').style.display = 'none'; }
+
+async function selectProfile(slug, name) {
+  profile = { slug, name };
+  localStorage.setItem('ff-profile', JSON.stringify(profile));
+  hidePicker();
+  resetProfileCaches();
+  renderProfileLine();
+  await loadState();
+  if ($('tab-draft').classList.contains('active')) loadBoard();
+  if ($('tab-waiver').classList.contains('active')) loadWaiver(false);
+}
+
+$('createProfileBtn').addEventListener('click', async () => {
+  const name = $('profileName').value.trim();
+  if (!name) { $('profilePickerMsg').textContent = 'Enter a name first.'; return; }
+  const r = await api('createProfile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+  if (r.error) { $('profilePickerMsg').textContent = r.error; return; }
+  selectProfile(r.slug, r.name);
+});
+$('profileName').addEventListener('keydown', e => { if (e.key === 'Enter') $('createProfileBtn').click(); });
+
+async function boot() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('ff-profile') || 'null'); } catch (e) {}
+  const r = await api('listProfiles').catch(() => null);
+  if (r === null) showMsg('Could not reach fantasy.php — check the site is up, then reload.', 'err');
+  const list = (r && !r.error && r.profiles) ? r.profiles : [];
+  if (saved && saved.slug && list.some(p => p.slug === saved.slug)) {
+    profile = saved;
+    renderProfileLine();
+    await loadState();
+  } else {
+    if (saved) localStorage.removeItem('ff-profile');
+    profile = null;
+    showPicker(list);
+  }
+}
+boot();
 </script>
 </body>
 </html>

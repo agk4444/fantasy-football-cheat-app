@@ -11,6 +11,8 @@
  *
  * GET/POST ?action=... -> JSON. Actions:
  *   getState        (GET)  settings + roster + meta + week + counts
+ *   listProfiles    (GET)  known profiles (name picker)
+ *   createProfile   (POST) {name} — create a profile (migrates legacy data)
  *   refreshPlayers  (GET)  pull Sleeper pool + projections for this week
  *   refreshAll      (GET)  cron: refreshPlayers + Jev lineup + waiver cache
  *   saveRoster      (POST) {players:[ids]} — replace the roster
@@ -32,7 +34,10 @@
  * returns a transparent stub verdict labelled jev-stub (see lib/jev.php).
  *
  * Data lives in data/*.json (flock-locked on write). No database, no
- * login — this is a single-user app. Rate limit: 20 Jev actions per IP
+ * login — profiles are a name picker, not auth: roster, settings,
+ * verdicts, draft marks and trades live per profile under
+ * data/profiles/<slug>/, while players, projections, meta and the
+ * waiver cache are shared. Rate limit: 20 Jev actions per IP
  * per hour (file-based, fails open), same approach as tharoor.php.
  */
 
@@ -214,16 +219,56 @@ function pick_starters($roster, $players, $pts, $slots) {
 
 $action = isset($_GET['action']) ? $_GET['action'] : 'getState';
 $method = isset($_SERVER['REQUEST_METHOD']) ? $_SERVER['REQUEST_METHOD'] : 'GET';
-$settings = store_read('settings', default_settings());
+
+/* --- profiles: ?profile=<slug> on GETs, {"profile": ...} in POST bodies.
+ * A supplied-but-invalid profile is a 400, never a silent legacy read.
+ * A valid profile is created on first use (dir + legacy migration). */
+$profile = null;
+$profile_name = null;
+{
+    $profile_raw = isset($_GET['profile']) ? $_GET['profile'] : null;
+    if ($profile_raw === null && $method === 'POST') {
+        $body = input_json();
+        if (isset($body['profile'])) $profile_raw = $body['profile'];
+    }
+    if ($profile_raw !== null && $profile_raw !== '') {
+        $profile = profile_slug($profile_raw);
+        if ($profile === null) fail(400, 'Invalid profile name — use letters and numbers, up to 32 characters.');
+        $reg = profiles_registry();
+        $profile_name = isset($reg[$profile]['name']) ? $reg[$profile]['name'] : $profile;
+        ensure_profile($profile, $profile_name);
+    }
+}
+
+$settings = store_read('settings', default_settings(), $profile);
 if (!is_array($settings)) $settings = default_settings();
 
 switch ($action) {
 
+case 'listProfiles': {
+    echo json_encode(array('ok' => true, 'profiles' => profiles_list()));
+    break;
+}
+
+case 'createProfile': {
+    if ($method !== 'POST') fail(405, 'POST only.');
+    $in = input_json();
+    $raw = isset($in['name']) ? trim((string) $in['name']) : '';
+    if ($raw === '') fail(400, 'Enter a name for the profile.');
+    if (strlen($raw) > 40) fail(400, 'Profile name is too long — 40 characters max.');
+    $slug = profile_slug($raw);
+    if ($slug === null) fail(400, 'Invalid profile name — use letters and numbers.');
+    profiles_register($slug, $raw);
+    ensure_profile($slug, $raw);
+    echo json_encode(array('ok' => true, 'slug' => $slug, 'name' => $raw, 'profiles' => profiles_list()));
+    break;
+}
+
 case 'getState': {
     $meta = store_read('meta', array());
     $players = store_read('players', array());
-    $roster = store_read('roster', array());
-    $verdicts = store_read('verdicts', array());
+    $roster = store_read('roster', array(), $profile);
+    $verdicts = store_read('verdicts', array(), $profile);
     $week = current_week($settings);
     $season = isset($meta['season']) ? $meta['season'] : date('Y');
     echo json_encode(array(
@@ -236,8 +281,9 @@ case 'getState': {
         'players_updated' => isset($meta['players_updated']) ? $meta['players_updated'] : null,
         'roster' => $roster,
         'verdicts_week' => isset($verdicts['_week']) ? $verdicts['_week'] : null,
-        'draft_marks' => store_read('draft', array()),
-        'trades' => array_slice(store_read('trades', array()), 0, 10),
+        'draft_marks' => store_read('draft', array(), $profile),
+        'trades' => array_slice(store_read('trades', array(), $profile), 0, 10),
+        'profile' => $profile === null ? null : array('slug' => $profile, 'name' => $profile_name),
     ));
     break;
 }
@@ -274,7 +320,7 @@ case 'saveRoster': {
     foreach ($ids as $id) {
         if (isset($by_id[$id])) $roster[] = $by_id[$id];
     }
-    store_write('roster', $roster);
+    store_write('roster', $roster, $profile);
     echo json_encode(array('ok' => true, 'roster' => $roster));
     break;
 }
@@ -291,7 +337,7 @@ case 'saveSettings': {
     if (array_key_exists('week', $in)) $settings['week'] = ($in['week'] === null || $in['week'] === '') ? null : max(1, min(18, (int) $in['week']));
     if (isset($in['draft_slot'])) $settings['draft_slot'] = max(1, min(16, (int) $in['draft_slot']));
     if (isset($in['teams'])) $settings['teams'] = max(6, min(16, (int) $in['teams']));
-    store_write('settings', $settings);
+    store_write('settings', $settings, $profile);
     echo json_encode(array('ok' => true, 'settings' => $settings));
     break;
 }
@@ -299,11 +345,11 @@ case 'saveSettings': {
 case 'getLineup': {
     list($by_id, $err) = players_index();
     if ($err) fail(400, $err);
-    $roster = store_read('roster', array());
+    $roster = store_read('roster', array(), $profile);
     if (!$roster) fail(400, 'Roster is empty — add players first.');
     list($pts, $week, $season) = projections_for($settings);
     $force = isset($_GET['force']) && $_GET['force'] === '1';
-    $verdicts = store_read('verdicts', array());
+    $verdicts = store_read('verdicts', array(), $profile);
     $key_week = $season . '-W' . $week;
     if ($force || ($verdicts['_week'] ?? null) !== $key_week) {
         if (!rate_ok()) fail(429, 'Rate limit: 20 Jev calls per hour per IP. Try again later.');
@@ -334,7 +380,7 @@ case 'getLineup': {
         );
     }
     unset($calls);
-    store_write('verdicts', $verdicts);
+    store_write('verdicts', $verdicts, $profile);
     $roster_ids = array_map(function ($p) { return $p['id']; }, $roster);
     list($starters, $bench, $total, $used) = pick_starters($roster_ids, $by_id, $pts, $settings['slots']);
     echo json_encode(array(
@@ -350,7 +396,7 @@ case 'draftBoard': {
     list($by_id, $err) = players_index();
     if ($err) fail(400, $err);
     list($pts, $week, $season) = projections_for($settings);
-    $marks = store_read('draft', array());
+    $marks = store_read('draft', array(), $profile);
     $players_list = array_values($by_id);
     // Tiers by search_rank: 1-12 tier 1, 13-36 tier 2, 37-72 tier 3, 73-120 tier 4, rest tier 5.
     $board = array();
@@ -376,11 +422,11 @@ case 'markDraft': {
     $id = isset($in['id']) ? (string) $in['id'] : '';
     $mark = isset($in['mark']) ? $in['mark'] : 'clear';
     if ($id === '') fail(400, 'Missing player id.');
-    $marks = store_read('draft', array());
+    $marks = store_read('draft', array(), $profile);
     if ($mark === 'clear') unset($marks[$id]);
     elseif (in_array($mark, array('mine', 'gone'), true)) $marks[$id] = $mark;
     else fail(400, 'mark must be mine, gone or clear.');
-    store_write('draft', $marks);
+    store_write('draft', $marks, $profile);
     echo json_encode(array('ok' => true, 'marks' => $marks));
     break;
 }
@@ -393,7 +439,7 @@ case 'draftOptions': {
     $players_list = array_values($by_id);
     $slot = (int) ($settings['draft_slot'] ?? 6);
     $teams = (int) ($settings['teams'] ?? 12);
-    $marks = store_read('draft', array());
+    $marks = store_read('draft', array(), $profile);
     $available = array();
     foreach ($players_list as $p) {
         if (($marks[$p['id']] ?? null) === 'gone') continue;
@@ -575,9 +621,9 @@ case 'analyzeTrade': {
         'give_names' => $give_names, 'receive_names' => $recv_names,
         'at' => gmdate('c'),
     );
-    $history = store_read('trades', array());
+    $history = store_read('trades', array(), $profile);
     array_unshift($history, $result);
-    store_write('trades', array_slice($history, 0, 20));
+    store_write('trades', array_slice($history, 0, 20), $profile);
     echo json_encode($result);
     break;
 }
@@ -614,7 +660,7 @@ case 'draftValue': {
 
 case 'resetDraft': {
     if ($method !== 'POST') fail(405, 'POST only.');
-    store_write('draft', array());
+    store_write('draft', array(), $profile);
     echo json_encode(array('ok' => true, 'marks' => array()));
     break;
 }
@@ -627,14 +673,14 @@ case 'applyAutoDraft': {
     list($by_id, $err) = players_index();
     if ($err) fail(400, $err);
     $roster = array();
-    $marks = store_read('draft', array());
+    $marks = store_read('draft', array(), $profile);
     foreach ($ids as $id) {
         if (!isset($by_id[$id])) continue;
         $roster[] = $by_id[$id];
         $marks[$id] = 'mine';
     }
-    store_write('roster', $roster);
-    store_write('draft', $marks);
+    store_write('roster', $roster, $profile);
+    store_write('draft', $marks, $profile);
     echo json_encode(array('ok' => true, 'roster' => $roster, 'marks' => $marks));
     break;
 }
@@ -658,7 +704,7 @@ case 'refreshAll': {
     $meta['players_count'] = count($players);
     $meta['last_refresh_all'] = gmdate('c');
     store_write('meta', $meta);
-    $roster = store_read('roster', array());
+    $roster = store_read('roster', array(), $profile);
     $ran = 0;
     if ($roster) {
         // Same Jev loop as getLineup, but never fail the whole cron on one bad call.
@@ -688,7 +734,7 @@ case 'refreshAll': {
                 );
                 $ran++;
             }
-            store_write('verdicts', $verdicts);
+            store_write('verdicts', $verdicts, $profile);
         }
     }
     echo json_encode(array('ok' => true, 'week' => $week, 'season' => $season,

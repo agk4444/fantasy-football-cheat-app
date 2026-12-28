@@ -1,8 +1,9 @@
 # Fantasy Football Cheat App — box version
 
 Weekly lineup optimizer, draft cheat sheet, waiver wire and trade
-analyzer — all with Jev start/sit + value calls. Single-user app
-(Gopi's own cheat app, no login, no shared data).
+analyzer — all with Jev start/sit + value calls. Multi-user by name
+picker: each person gets their own roster, draft board, settings and
+trade history (no login — the picker is not authentication).
 
 This is the server-side replacement for the Muse artifact
 `fantasy-football-cheat-app`, which ran on platform inference and drew
@@ -27,6 +28,8 @@ decisions, Tuesday-morning refresh.
 | Action | Method | Body | Notes |
 |---|---|---|---|
 | `getState` | GET | — | settings + roster + week + Jev live/stub |
+| `listProfiles` | GET | — | known profiles for the name picker |
+| `createProfile` | POST | `{"name"}` | create a profile (migrates legacy data) |
 | `refreshPlayers` | GET | — | Sleeper pool + projections for this week |
 | `refreshAll` | GET | — | cron: refreshPlayers + Jev lineup verdicts for the roster |
 | `saveRoster` | POST | `{"players":[ids]}` | replace the roster |
@@ -43,6 +46,45 @@ decisions, Tuesday-morning refresh.
 
 Rate limit: 20 Jev actions per IP per hour (file-based, fails open),
 same approach as `tharoor.php`.
+
+Every action that reads or writes per-profile state accepts a
+`profile` parameter: `?profile=<slug>` on GETs, `{"profile": ...}`
+in POST bodies. A supplied-but-invalid profile is a 400, never a
+silent read of someone else's (or the legacy) data.
+
+## Multiple users (name picker)
+
+First visit shows "Who's playing?" — pick an existing name or type
+a new one. The choice is remembered in `localStorage`; the header
+shows who is playing as, with a Switch button. Per-profile data
+(roster, settings, Jev lineup verdicts, draft marks, trade history)
+lives under `data/profiles/<slug>/`, where the slug is the lowercase
+name with anything but letters/numbers turned into dashes (max 32
+chars). Players, projections, meta and the waiver cache are shared
+by everyone.
+
+**Legacy migration:** the app started single-user, with
+`data/roster.json`, `data/settings.json`, `data/verdicts.json`,
+`data/draft.json` and `data/trades.json` at the top level. Those
+files are never deleted. The first time a profile is created, any
+legacy files that exist are copied into the new profile — so the
+original single-user roster and draft marks move with the first name
+entered. A profile with no file of its own also falls back to
+reading the legacy file. (Note: while the legacy files still exist,
+every new profile starts as a copy of that old data. To stop that,
+delete the legacy `data/*.json` files on the box once everyone has
+a profile — per-profile files under `data/profiles/` are untouched.)
+
+**This is not authentication.** Anyone who picks a name sees that
+profile's data, and there is no password. It is a friends-and-family
+picker. The profile slug is strictly validated server-side (letters,
+numbers and dashes only) so a profile can never escape
+`data/profiles/`, and the `.htaccess` rule blocking `data/` covers
+`data/profiles/` too — no profile file is ever served directly.
+
+The Tuesday `refreshAll` cron takes an optional `?profile=<slug>`
+to warm that profile's lineup verdicts; without it, it warms the
+legacy roster as before.
 
 ## Data sources
 
@@ -155,7 +197,8 @@ exactly like tharoor (tharoor.socialnews.xyz) and webcam-ask.
 
 ## Notes
 
-- No database, no login. Roster and settings are single-user on purpose.
+- No database, no login. Profiles are a name picker, not auth — see
+  "Multiple users" above.
 - Defaults match the artifact's stored state: Standard scoring, draft
   slot 1, 12 teams, slots QB 1 / RB 2 / WR 2 / TE 1 / FLEX 1 / K 1 /
   DEF 1. Draft slot range is 1–16, league size 6–16, slots 0–4 each.
